@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const settings = require('./settings');
@@ -121,6 +121,26 @@ function registerIpc() {
 
   // 粘贴或拖入的图片：存进 attachments/，返回相对路径
   ipcMain.handle('attach:save', (_e, { bytes, ext }) => quietWrite(() => store.saveAttachment(Buffer.from(bytes), ext)));
+  // 裁剪图片：rect 是原图像素坐标。另存成新文件，原图留着，可以还原
+  ipcMain.handle('attach:crop', (_e, { rel, rect }) => {
+    try {
+      const file = path.resolve(store.dir, decodeURI(String(rel || '')));
+      if (!file.startsWith(path.resolve(store.dir) + path.sep) || !fs.existsSync(file)) return { ok: false, error: '找不到这张图片的文件' };
+      const img = nativeImage.createFromPath(file);
+      if (img.isEmpty()) return { ok: false, error: '这种图片格式暂时不能裁剪（支持 PNG、JPG）' };
+      const { width, height } = img.getSize();
+      const x = Math.max(0, Math.min(width - 1, Math.round(rect.x)));
+      const y = Math.max(0, Math.min(height - 1, Math.round(rect.y)));
+      const w = Math.max(1, Math.min(width - x, Math.round(rect.width)));
+      const h = Math.max(1, Math.min(height - y, Math.round(rect.height)));
+      const cropped = img.crop({ x, y, width: w, height: h });
+      const jpg = /\.jpe?g$/i.test(file);
+      const newRel = quietWrite(() => store.saveAttachment(jpg ? cropped.toJPEG(92) : cropped.toPNG(), jpg ? 'jpg' : 'png'));
+      return { ok: true, rel: newRel, width: w, height: h };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
   ipcMain.handle('attach:clipboardImage', () => {
     const img = clipboard.readImage();
     if (img.isEmpty()) return null;

@@ -48,7 +48,7 @@ function escapeHtml(s) {
 
 function renderMarkdown(text) {
   const html = marked.parse(String(text || ''));
-  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src', 'data-color', 'data-align'] });
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src', 'data-color', 'data-align', 'data-orig'] });
 }
 
 // ---------- HTML → Markdown ----------
@@ -92,8 +92,10 @@ turndown.addRule('image', {
     const w = (node.getAttribute('width') || '').trim();
     const width = /^\d{1,3}%$/.test(w) ? w : '';
     const align = ['center', 'right'].includes(node.getAttribute('data-align')) ? node.getAttribute('data-align') : '';
-    if (!width && !align) return `![${alt}](${url})`;
-    return `<img src="${url}" alt="${alt.replace(/"/g, '&quot;')}"${width ? ` width="${width}"` : ''}${align ? ` data-align="${align}"` : ''}>`;
+    // 裁剪过的图片记着原图，方便还原
+    const orig = /^attachments\/[^"<>]+$/.test(node.getAttribute('data-orig') || '') ? node.getAttribute('data-orig') : '';
+    if (!width && !align && !orig) return `![${alt}](${url})`;
+    return `<img src="${url}" alt="${alt.replace(/"/g, '&quot;')}"${width ? ` width="${width}"` : ''}${align ? ` data-align="${align}"` : ''}${orig ? ` data-orig="${orig}"` : ''}>`;
   },
 });
 // 代码块：统一自己处理。编辑时回车会在 <pre> 里插 <br>，turndown 默认按 textContent 取文字会把多行粘成一行；
@@ -170,6 +172,7 @@ contextBridge.exposeInMainWorld('api', {
 
   saveAttachment: (bytes, ext) => ipcRenderer.invoke('attach:save', { bytes, ext }),
   saveClipboardImage: () => ipcRenderer.invoke('attach:clipboardImage'),
+  cropImage: (rel, rect) => ipcRenderer.invoke('attach:crop', { rel, rect }),
 
   exportDocx: (ids) => ipcRenderer.invoke('export:docx', ids),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

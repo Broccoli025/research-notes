@@ -1363,6 +1363,10 @@ function placeImageTools() {
   for (const b of imgBar.querySelectorAll('[data-w]')) {
     b.classList.toggle('on', b.dataset.w === '0' ? !w : w === `${b.dataset.w}%`);
   }
+  const cropable = /^attachments\//.test(selImg.getAttribute('data-src') || '');
+  $('#img-crop').disabled = !cropable;
+  $('#img-crop').title = cropable ? '裁剪' : '网上的图片不能裁剪，先存到本地再粘贴进来';
+  $('#img-restore').classList.toggle('hidden', !selImg.hasAttribute('data-orig'));
   const align = selImg.getAttribute('data-align') || 'left';
   for (const b of imgBar.querySelectorAll('[data-align]')) b.classList.toggle('on', b.dataset.align === align);
   $('#img-size').textContent = `${imageWidthPct(selImg)}%`;
@@ -1398,6 +1402,151 @@ imgBar.addEventListener('mousedown', (e) => e.preventDefault());
 for (const b of imgBar.querySelectorAll('[data-w]')) b.addEventListener('click', () => setImageWidth(Number(b.dataset.w)));
 for (const b of imgBar.querySelectorAll('[data-align]')) b.addEventListener('click', () => setImageAlign(b.dataset.align));
 $('#img-del').addEventListener('click', deleteSelectedImage);
+$('#img-crop').addEventListener('click', () => selImg && openCrop(selImg));
+$('#img-restore').addEventListener('click', restoreOriginal);
+
+// ---------- 裁剪 ----------
+// 显示时把原图按比例缩进窗口，框的位置用显示坐标记；完成时换算回原图像素，交给主进程裁剪并另存新文件。
+// 原图文件不删，图片上记着 data-orig，「还原」就能换回原图。
+const crop = { img: null, natW: 0, natH: 0, scale: 1, dispW: 0, dispH: 0, ratio: null, rect: null };
+const cropModal = $('#crop-modal');
+const cropBox = $('#crop-box');
+
+function openCrop(img) {
+  const rel = img.getAttribute('data-src');
+  if (!rel) return;
+  const pic = $('#crop-img');
+  pic.onload = () => {
+    crop.img = img;
+    crop.natW = pic.naturalWidth;
+    crop.natH = pic.naturalHeight;
+    const maxW = window.innerWidth * 0.82;
+    const maxH = window.innerHeight - 190;
+    crop.scale = Math.min(maxW / crop.natW, maxH / crop.natH, 3);
+    crop.dispW = Math.round(crop.natW * crop.scale);
+    crop.dispH = Math.round(crop.natH * crop.scale);
+    const stage = $('#crop-stage');
+    stage.style.width = `${crop.dispW}px`;
+    stage.style.height = `${crop.dispH}px`;
+    setCropRatio('free');
+    cropModal.classList.remove('hidden');
+  };
+  pic.src = fileUrl(rel);
+}
+
+function closeCrop() {
+  cropModal.classList.add('hidden');
+  crop.img = null;
+}
+
+function drawCropBox() {
+  const r = crop.rect;
+  cropBox.style.left = `${r.x}px`;
+  cropBox.style.top = `${r.y}px`;
+  cropBox.style.width = `${r.w}px`;
+  cropBox.style.height = `${r.h}px`;
+  $('#crop-size').textContent = `${Math.round(r.w / crop.scale)} × ${Math.round(r.h / crop.scale)} 像素`;
+}
+
+// 比例：自由，或在整张图里取最大的、居中的该比例范围
+function setCropRatio(key) {
+  for (const b of $('#crop-ratios').children) b.classList.toggle('on', b.dataset.r === key);
+  const W = crop.dispW;
+  const H = crop.dispH;
+  crop.ratio = key === 'free' ? null : key === 'orig' ? crop.natW / crop.natH : Number(key);
+  if (!crop.ratio) { crop.rect = { x: 0, y: 0, w: W, h: H }; drawCropBox(); return; }
+  let w = W;
+  let h = W / crop.ratio;
+  if (h > H) { h = H; w = H * crop.ratio; }
+  crop.rect = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  drawCropBox();
+}
+
+function dragCropRect(d, dx, dy, r0) {
+  const W = crop.dispW;
+  const H = crop.dispH;
+  const MIN = 24;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  if (d === 'move') return { ...r0, x: clamp(r0.x + dx, 0, W - r0.w), y: clamp(r0.y + dy, 0, H - r0.h) };
+  let left = r0.x;
+  let top = r0.y;
+  let right = r0.x + r0.w;
+  let bottom = r0.y + r0.h;
+  if (d.includes('w')) left = clamp(left + dx, 0, right - MIN);
+  if (d.includes('e')) right = clamp(right + dx, left + MIN, W);
+  if (d.includes('n')) top = clamp(top + dy, 0, bottom - MIN);
+  if (d.includes('s')) bottom = clamp(bottom + dy, top + MIN, H);
+  if (crop.ratio) {
+    // 固定比例：拖上下边时按高度算宽度（左右居中），其余按宽度算高度；对边不动
+    let w = right - left;
+    let h = bottom - top;
+    if (d === 'n' || d === 's') w = h * crop.ratio;
+    else h = w / crop.ratio;
+    if (d === 'n' || d === 's') { const cx = r0.x + r0.w / 2; left = cx - w / 2; right = cx + w / 2; }
+    else if (d.includes('w')) left = right - w;
+    else right = left + w;
+    if (d === 'e' || d === 'w') { const cy = r0.y + r0.h / 2; top = cy - h / 2; bottom = cy + h / 2; }
+    else if (d.includes('n')) top = bottom - h;
+    else bottom = top + h;
+    if (left < -0.5 || top < -0.5 || right > W + 0.5 || bottom > H + 0.5 || w < MIN || h < MIN) return r0; // 超出图片就不动
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+cropBox.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const d = e.target.dataset.d || 'move';
+  const sx = e.clientX;
+  const sy = e.clientY;
+  const r0 = { ...crop.rect };
+  const move = (ev) => { crop.rect = dragCropRect(d, ev.clientX - sx, ev.clientY - sy, r0); drawCropBox(); };
+  const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+});
+
+for (const b of $('#crop-ratios').children) b.addEventListener('click', () => setCropRatio(b.dataset.r));
+$('#crop-reset').addEventListener('click', () => setCropRatio('free'));
+$('#crop-cancel').addEventListener('click', closeCrop);
+
+async function finishCrop() {
+  const img = crop.img;
+  if (!img) return closeCrop();
+  const r = crop.rect;
+  const s = crop.scale;
+  const rect = { x: r.x / s, y: r.y / s, width: r.w / s, height: r.h / s };
+  // 框没动过（整张图）就什么都不做
+  if (rect.x < 1 && rect.y < 1 && rect.width > crop.natW - 1 && rect.height > crop.natH - 1) return closeCrop();
+  const rel = img.getAttribute('data-src');
+  const res = await window.api.cropImage(rel, rect);
+  closeCrop();
+  if (!res.ok) { el.status.textContent = `裁剪失败：${res.error}`; return; }
+  if (!img.hasAttribute('data-orig')) img.setAttribute('data-orig', rel);
+  img.setAttribute('data-src', res.rel);
+  img.setAttribute('src', fileUrl(res.rel));
+  markDirty();
+  el.status.textContent = `已裁剪为 ${res.width} × ${res.height} 像素`;
+  img.onload = () => { img.onload = null; selectImage(img); };
+}
+$('#crop-ok').addEventListener('click', finishCrop);
+
+function restoreOriginal() {
+  if (!selImg || !selImg.hasAttribute('data-orig')) return;
+  const orig = selImg.getAttribute('data-orig');
+  selImg.removeAttribute('data-orig');
+  selImg.setAttribute('data-src', orig);
+  selImg.setAttribute('src', fileUrl(orig));
+  markDirty();
+  el.status.textContent = '已恢复原图';
+  const img = selImg;
+  img.onload = () => { img.onload = null; placeImageTools(); };
+}
+
+document.addEventListener('keydown', (e) => {
+  if (cropModal.classList.contains('hidden')) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCrop(); }
+  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finishCrop(); }
+}, true);
 
 // 拖右下角的把手自由缩放（居中的图片两边一起变，所以拖动距离按两倍算）
 imgHandle.addEventListener('mousedown', (e) => {
@@ -1431,7 +1580,7 @@ el.doc.addEventListener('mousedown', (e) => {
 
 // 选中图片时：删除键删图，方向键或打字就取消选中
 document.addEventListener('keydown', (e) => {
-  if (!selImg) return;
+  if (!selImg || !cropModal.classList.contains('hidden')) return;
   if (e.target.closest && e.target.closest('input, textarea, select')) return; // 在搜索框等地方打字不影响图片
   if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); deleteSelectedImage(); return; }
   if (e.key === 'Escape') { selectImage(null); return; }
