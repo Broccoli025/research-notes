@@ -16,8 +16,8 @@ const RENDERER = path.join(__dirname, '..', 'renderer');
 // ---------- 窗口 ----------
 function createMainWindow() {
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 740,
+    width: Number((process.env.RN_WINDOW_SIZE || '').split('x')[0]) || 1120,
+    height: Number((process.env.RN_WINDOW_SIZE || '').split('x')[1]) || 740,
     minWidth: 760,
     minHeight: 480,
     title: '科研笔记',
@@ -34,6 +34,10 @@ function createMainWindow() {
   mainWindow.loadFile(path.join(RENDERER, 'index.html'));
   mainWindow.on('closed', () => (mainWindow = null));
   mainWindow.on('focus', () => send('notes-changed'));
+  // 全屏时红绿灯按钮会隐藏，告诉页面收起为它们留的空白
+  mainWindow.on('enter-full-screen', () => send('fullscreen', true));
+  mainWindow.on('leave-full-screen', () => send('fullscreen', false));
+  mainWindow.webContents.on('did-finish-load', () => send('fullscreen', mainWindow.isFullScreen()));
   // 正文里的链接交给系统浏览器，不在应用里跳走
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -290,8 +294,10 @@ app.whenReady().then(() => {
 // 开发用：等界面渲染好后截图并退出
 async function devScreenshot(file) {
   await new Promise((r) => setTimeout(r, Number(process.env.RN_SCREENSHOT_DELAY) || 1800));
+  // RN_ZOOM 小于 1 时，页面按更宽的窗口排版（用来在小屏幕上检查大屏效果）
+  if (process.env.RN_ZOOM) mainWindow.webContents.setZoomFactor(Number(process.env.RN_ZOOM));
   if (process.env.RN_SCREENSHOT_JS) {
-    const out = await mainWindow.webContents.executeJavaScript(process.env.RN_SCREENSHOT_JS);
+    const out = await mainWindow.webContents.executeJavaScript(process.env.RN_SCREENSHOT_JS).catch((err) => 'JS 出错：' + err.message);
     if (out !== undefined) fs.writeFileSync(file + '.txt', typeof out === 'string' ? out : JSON.stringify(out, null, 2));
     await new Promise((r) => setTimeout(r, 600));
   }

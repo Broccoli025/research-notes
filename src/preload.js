@@ -173,6 +173,7 @@ contextBridge.exposeInMainWorld('api', {
   saveAttachment: (bytes, ext) => ipcRenderer.invoke('attach:save', { bytes, ext }),
   saveClipboardImage: () => ipcRenderer.invoke('attach:clipboardImage'),
   cropImage: (rel, rect) => ipcRenderer.invoke('attach:crop', { rel, rect }),
+  onFullscreen: (handler) => on('fullscreen', handler),
 
   exportDocx: (ids) => ipcRenderer.invoke('export:docx', ids),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

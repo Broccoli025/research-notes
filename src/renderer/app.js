@@ -1663,6 +1663,7 @@ window.api.onFocusSearch(() => { el.search.focus(); el.search.select(); });
 window.api.onExportCurrent(() => state.selectedId && exportNotes([state.selectedId]));
 window.api.onExportList(() => exportNotes(visibleNotes().map((n) => n.id)));
 window.api.onFormat(runFormat);
+window.api.onFullscreen((on) => document.body.classList.toggle('fullscreen', !!on));
 // ⌥⇧⌘V：不排版，原样贴纯文本
 window.api.onPastePlain(async () => {
   if (!selected()) return;
