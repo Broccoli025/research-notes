@@ -17,6 +17,19 @@
   --mark: #fde68a;
   --radius: 8px;
 
+  /* 文字颜色与高亮颜色 */
+  --fc-red: #d93025;
+  --fc-orange: #e8710a;
+  --fc-green: #188038;
+  --fc-blue: #1a73e8;
+  --fc-purple: #8430ce;
+  --fc-gray: #80868b;
+  --hl-yellow: #fde68a;
+  --hl-green: #bbf7d0;
+  --hl-blue: #bfdbfe;
+  --hl-pink: #fbcfe8;
+  --hl-purple: #ddd6fe;
+
   /* 主题颜色 */
   --t-red: #e5484d;
   --t-orange: #f08c2b;
@@ -45,6 +58,17 @@
     --accent-strong: #f0c35a;
     --code-bg: #2a2a28;
     --mark: #7a6316;
+    --fc-red: #ff6b6b;
+    --fc-orange: #ffa94d;
+    --fc-green: #51cf66;
+    --fc-blue: #4dabf7;
+    --fc-purple: #b197fc;
+    --fc-gray: #adb5bd;
+    --hl-yellow: #7a6316;
+    --hl-green: #1f5a3a;
+    --hl-blue: #1e3a66;
+    --hl-pink: #6b2350;
+    --hl-purple: #45307a;
   }
 }
 
@@ -292,7 +316,28 @@ button { cursor: default; }
 }
 .fmt-btn:hover { background: var(--bg-hover); color: var(--text); }
 .fmt-btn.on { background: var(--bg-active-soft); color: var(--text); }
-.hl-sample { background: var(--mark); padding: 0 4px; border-radius: 3px; font-weight: 600; color: var(--text); }
+.hl-sample { background: var(--hl-yellow); padding: 0 4px; border-radius: 3px; font-weight: 600; color: var(--text); }
+.color-btn { gap: 2px; padding: 0 4px 0 6px; }
+.color-btn .caret { font-size: 9px; color: var(--text-3); }
+.fc-sample { position: relative; font-weight: 600; color: var(--text); padding-bottom: 3px; }
+.fc-bar { position: absolute; left: -2px; right: -2px; bottom: 0; height: 3px; border-radius: 2px; }
+
+.color-pop { width: auto; min-width: 220px; }
+.color-pop-title { font-size: 11px; color: var(--text-3); padding: 2px 8px 6px; }
+.color-pop-row { display: flex; gap: 6px; padding: 0 8px 8px; }
+.color-opt {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  border: 1px solid var(--border);
+}
+.color-opt:hover { box-shadow: 0 0 0 2px var(--accent); }
+.color-opt.last { box-shadow: 0 0 0 2px var(--text-3); }
 .fmt-select {
   height: 26px;
   border: 1px solid var(--border);
@@ -416,7 +461,24 @@ button { cursor: default; }
 }
 .doc pre code { background: none; padding: 0; font-size: inherit; }
 .doc pre code.hljs { background: none; padding: 0; }
-.doc mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+.doc mark { color: inherit; border-radius: 2px; padding: 0 1px; }
+.doc span[data-color="red"], .fc-red { color: var(--fc-red); }
+.fcbg-red { background: var(--fc-red); }
+.doc span[data-color="orange"], .fc-orange { color: var(--fc-orange); }
+.fcbg-orange { background: var(--fc-orange); }
+.doc span[data-color="green"], .fc-green { color: var(--fc-green); }
+.fcbg-green { background: var(--fc-green); }
+.doc span[data-color="blue"], .fc-blue { color: var(--fc-blue); }
+.fcbg-blue { background: var(--fc-blue); }
+.doc span[data-color="purple"], .fc-purple { color: var(--fc-purple); }
+.fcbg-purple { background: var(--fc-purple); }
+.doc span[data-color="gray"], .fc-gray { color: var(--fc-gray); }
+.fcbg-gray { background: var(--fc-gray); }
+.doc mark, .hl-yellow { background: var(--hl-yellow); }
+.doc mark[data-color="green"], .hl-green { background: var(--hl-green); }
+.doc mark[data-color="blue"], .hl-blue { background: var(--hl-blue); }
+.doc mark[data-color="pink"], .hl-pink { background: var(--hl-pink); }
+.doc mark[data-color="purple"], .hl-purple { background: var(--hl-purple); }
 .doc a { color: var(--accent-strong); }
 .doc img {
   max-width: 100%;

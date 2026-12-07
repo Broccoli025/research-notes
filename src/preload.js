@@ -48,7 +48,7 @@ function escapeHtml(s) {
 
 function renderMarkdown(text) {
   const html = marked.parse(String(text || ''));
-  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src'] });
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src', 'data-color'] });
 }
 
 // ---------- HTML → Markdown ----------
@@ -63,7 +63,23 @@ const turndown = new TurndownService({
 // 后加的规则优先级更高：通用规则先加，特例后加
 turndown.addRule('bareSpan', { filter: ['span', 'font'], replacement: (content) => content });
 turndown.addRule('strike', { filter: ['del', 's', 'strike'], replacement: (c) => (c.trim() ? '~~' + c + '~~' : c) });
-turndown.addRule('highlight', { filter: 'mark', replacement: (c) => (c.trim() ? '==' + c + '==' : c) });
+// 高亮：黄色写成通用的 ==文字==，其他颜色写成 <mark data-color="…">（Markdown 允许行内 HTML）
+turndown.addRule('highlight', {
+  filter: 'mark',
+  replacement: (c, node) => {
+    if (!c.trim()) return c;
+    const color = safeColor(node.getAttribute('data-color'));
+    return color ? `<mark data-color="${color}">${c}</mark>` : '==' + c + '==';
+  },
+});
+// 文字颜色
+turndown.addRule('fontColor', {
+  filter: (n) => n.nodeName === 'SPAN' && !!safeColor(n.getAttribute('data-color')),
+  replacement: (c, node) => (c.trim() ? `<span data-color="${safeColor(node.getAttribute('data-color'))}">${c}</span>` : c),
+});
+function safeColor(v) {
+  return /^[a-z]+$/.test(v || '') ? v : '';
+}
 // 图片：界面里用的是绝对路径，存盘时换回 attachments/ 相对路径
 turndown.addRule('image', {
   filter: 'img',

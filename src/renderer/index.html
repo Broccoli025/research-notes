@@ -72,7 +72,8 @@
           <button class="fmt-btn" data-cmd="bold" title="粗体（⌘B）"><b>B</b></button>
           <button class="fmt-btn" data-cmd="italic" title="斜体（⌘I）"><i>I</i></button>
           <button class="fmt-btn" data-cmd="strikeThrough" title="删除线（⌘⇧X）"><s>S</s></button>
-          <button class="fmt-btn" data-cmd="highlight" title="高亮（⌘⇧M）"><span class="hl-sample">A</span></button>
+          <button class="fmt-btn color-btn" id="btn-font-color" data-cmd="font-color" title="文字颜色"><span class="fc-sample">A<i id="fc-bar" class="fc-bar"></i></span><span class="caret">▾</span></button>
+          <button class="fmt-btn color-btn" id="btn-hl-color" data-cmd="hl-color" title="高亮颜色（⌘⇧M 用上次的颜色高亮或取消）"><span class="hl-sample" id="hl-sample">A</span><span class="caret">▾</span></button>
           <span class="tb-sep"></span>
           <button class="fmt-btn" data-cmd="checklist" title="清单（⌘⇧L）">
             <svg viewBox="0 0 18 18" width="16" height="16"><circle cx="5" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.9 12.4l.9.9 1.6-1.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="12.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9 5.5h6.5M9 12.5h6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
@@ -124,6 +125,13 @@
   <div class="popover hidden" id="topic-picker">
     <input id="picker-input" placeholder="搜索或新建主题" />
     <div class="picker-list" id="picker-list"></div>
+  </div>
+
+  <!-- 文字颜色 / 高亮颜色面板 -->
+  <div class="popover color-pop hidden" id="color-pop">
+    <div class="color-pop-title" id="color-pop-title"></div>
+    <div class="color-pop-row" id="color-pop-row"></div>
+    <div class="menu-item" id="color-pop-clear"></div>
   </div>
 
   <!-- 主题右键菜单 -->

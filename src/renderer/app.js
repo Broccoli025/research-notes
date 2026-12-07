@@ -778,46 +778,183 @@ function blockToggle(tag) {
   exec('formatBlock', inside ? '<p>' : `<${tag}>`);
 }
 
-// 高亮：选中文字加 <mark>，已经高亮的再按一次就取消
-function toggleHighlight() {
-  const r = docRange();
-  if (!r) return;
-  const marks = [...el.doc.querySelectorAll('mark')].filter((m) => (r.collapsed ? m.contains(r.startContainer) : r.intersectsNode(m)));
-  if (marks.length) {
-    marks.forEach((m) => m.replaceWith(...m.childNodes));
-    el.doc.normalize();
-    return;
-  }
-  if (r.collapsed) { el.status.textContent = '先选中要高亮的文字'; return; }
-  // 不用 execCommand：Chromium 会把 <mark> 改写成带内联样式的 <span>
+// ---------- 文字颜色与高亮颜色 ----------
+// 文字颜色存成 <span data-color="red">…</span>，高亮存成 ==…==（黄色）或 <mark data-color="green">…</mark>。
+// 用颜色名而不是色值，深色模式下由样式表换成合适的颜色。
+const FONT_COLORS = [['red', '红'], ['orange', '橙'], ['green', '绿'], ['blue', '蓝'], ['purple', '紫'], ['gray', '灰']];
+const HL_COLORS = [['yellow', '黄'], ['green', '绿'], ['blue', '蓝'], ['pink', '粉'], ['purple', '紫']];
+const lastColor = {
+  span: localStorage.getItem('lastFontColor') || 'red',
+  mark: localStorage.getItem('lastHlColor') || 'yellow',
+};
+const COLOR_SEL = { span: 'span[data-color]', mark: 'mark' };
+
+function closestAncestor(node, selector) {
+  const p = node.nodeType === 1 ? node : node.parentNode;
+  const hit = p && p.closest ? p.closest(selector) : null;
+  return hit && hit !== el.doc && el.doc.contains(hit) ? hit : null;
+}
+
+// 选区里的文字节点，以及每个节点被选中的起止位置
+function textJobs(r) {
   const walker = document.createTreeWalker(el.doc, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (r.intersectsNode(n) && n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    acceptNode: (n) => (r.intersectsNode(n) && n.nodeValue.length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
   });
   const jobs = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const start = node === r.startContainer ? r.startOffset : 0;
     const end = node === r.endContainer ? r.endOffset : node.nodeValue.length;
-    if (start < end) jobs.push({ node, start, end });
+    if (start < end && node.nodeValue.slice(start, end).trim()) jobs.push({ node, start, end });
   }
-  let last = null;
-  for (const { node, start, end } of jobs) {
-    let target = node;
-    if (start > 0) target = target.splitText(start);
-    if (end - start < target.nodeValue.length) target.splitText(end - start);
-    const mark = document.createElement('mark');
-    target.parentNode.insertBefore(mark, target);
-    mark.appendChild(target);
-    last = mark;
+  return jobs;
+}
+
+// 把 node 从外层带颜色的元素 anc 里"单独拎出来"：anc 只留下 node 这一段，前后的内容各自放进 anc 的副本
+function isolate(node, anc) {
+  const before = document.createRange();
+  before.setStart(anc, 0);
+  before.setEndBefore(node);
+  if (!before.collapsed) {
+    const frag = before.extractContents();
+    if (frag.textContent || frag.querySelector('img')) {
+      const c = anc.cloneNode(false);
+      c.appendChild(frag);
+      anc.before(c);
+    }
   }
-  if (last) {
-    const sel = window.getSelection();
+  const after = document.createRange();
+  after.setStartAfter(node);
+  after.setEnd(anc, anc.childNodes.length);
+  if (!after.collapsed) {
+    const frag = after.extractContents();
+    if (frag.textContent || frag.querySelector('img')) {
+      const c = anc.cloneNode(false);
+      c.appendChild(frag);
+      anc.after(c);
+    }
+  }
+}
+
+function setColorAttr(node, tag, color) {
+  if (tag === 'mark' && color === 'yellow') node.removeAttribute('data-color');
+  else node.setAttribute('data-color', color);
+}
+
+// 合并相邻的同色元素、去掉空的和重复嵌套的，免得 Markdown 里留下一串零碎标签
+function cleanupColors() {
+  for (const tag of ['span', 'mark']) {
+    for (const n of [...el.doc.querySelectorAll(COLOR_SEL[tag])]) {
+      if (!n.isConnected) continue;
+      if (!n.textContent && !n.querySelector('img')) { n.remove(); continue; }
+      const outer = n.parentNode && closestAncestor(n.parentNode, COLOR_SEL[tag]);
+      if (outer && outer.getAttribute('data-color') === n.getAttribute('data-color')) { n.replaceWith(...n.childNodes); continue; }
+      for (;;) {
+        const next = n.nextSibling;
+        if (!next || next.nodeName !== n.nodeName || next.getAttribute('data-color') !== n.getAttribute('data-color')) break;
+        while (next.firstChild) n.appendChild(next.firstChild);
+        next.remove();
+      }
+    }
+  }
+  el.doc.normalize();
+}
+
+/**
+ * 给选区上色。tag：'span' 文字颜色 / 'mark' 高亮；color 为 null 表示去掉颜色。
+ * 不用 execCommand('foreColor')：它会写出 <font color="#…">，存进 Markdown 不好看，深色模式下也没法换色。
+ */
+function applyColor(tag, color) {
+  const r = docRange();
+  if (!r) return false;
+  if (r.collapsed) {
+    // 光标停在已有颜色的文字里：整段改色或去色
+    const anc = closestAncestor(r.startContainer, COLOR_SEL[tag]);
+    if (!anc) { el.status.textContent = '先选中要上色的文字'; return false; }
+    if (color) setColorAttr(anc, tag, color);
+    else anc.replaceWith(...anc.childNodes);
+    cleanupColors();
+    return true;
+  }
+  const touched = [];
+  for (const { node, start, end } of textJobs(r)) {
+    let t = node;
+    if (start > 0) t = t.splitText(start);
+    if (end - start < t.nodeValue.length) t.splitText(end - start);
+    const anc = closestAncestor(t, COLOR_SEL[tag]);
+    if (anc) {
+      isolate(t, anc);
+      if (color) { setColorAttr(anc, tag, color); touched.push(anc); }
+      else { anc.replaceWith(...anc.childNodes); touched.push(t); }
+    } else if (color) {
+      const w = document.createElement(tag);
+      setColorAttr(w, tag, color);
+      t.before(w);
+      w.appendChild(t);
+      touched.push(w);
+    } else touched.push(t);
+  }
+  cleanupColors();
+  // 上完色保持选中，方便接着换别的颜色
+  const alive = touched.map((n) => (n.isConnected ? n : null)).filter(Boolean);
+  if (alive.length) {
     const nr = document.createRange();
-    nr.setStartAfter(last);
-    nr.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(nr);
+    nr.setStartBefore(alive[0]);
+    nr.setEndAfter(alive[alive.length - 1]);
+    getSelection().removeAllRanges();
+    getSelection().addRange(nr);
   }
+  return true;
+}
+
+// ⌘⇧M：选中的文字已经全部高亮 → 取消；否则用上次的高亮颜色
+function toggleHighlight() {
+  const r = docRange();
+  if (!r) return false;
+  const jobs = r.collapsed ? [] : textJobs(r);
+  const allMarked = r.collapsed ? !!closestAncestor(r.startContainer, 'mark') : jobs.length && jobs.every((j) => closestAncestor(j.node, 'mark'));
+  return applyColor('mark', allMarked ? null : lastColor.mark);
+}
+
+// 工具条上的颜色面板
+let colorPopTag = null;
+function openColorPop(tag, anchor) {
+  const pop = $('#color-pop');
+  if (!pop.classList.contains('hidden') && colorPopTag === tag) { closeColorPop(); return; }
+  colorPopTag = tag;
+  const list = tag === 'span' ? FONT_COLORS : HL_COLORS;
+  $('#color-pop-title').textContent = tag === 'span' ? '文字颜色' : '高亮颜色';
+  const row = $('#color-pop-row');
+  row.innerHTML = '';
+  for (const [c, name] of list) {
+    const b = document.createElement('div');
+    b.className = `color-opt ${tag === 'span' ? 'fc' : 'hl'}-${c}` + (c === lastColor[tag] ? ' last' : '');
+    b.title = name;
+    b.textContent = tag === 'span' ? 'A' : '';
+    b.addEventListener('click', () => pickColor(tag, c));
+    row.appendChild(b);
+  }
+  $('#color-pop-clear').textContent = tag === 'span' ? '默认颜色' : '去掉高亮';
+  const rect = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.min(rect.left, window.innerWidth - 240)}px`;
+  pop.style.top = `${rect.bottom + 6}px`;
+  pop.classList.remove('hidden');
+}
+function closeColorPop() {
+  $('#color-pop').classList.add('hidden');
+}
+function pickColor(tag, color) {
+  if (color) {
+    lastColor[tag] = color;
+    localStorage.setItem(tag === 'span' ? 'lastFontColor' : 'lastHlColor', color);
+    paintColorButtons();
+  }
+  if (applyColor(tag, color)) { markDirty(); refreshFormatState(); }
+  closeColorPop();
+}
+function paintColorButtons() {
+  $('#fc-bar').className = `fc-bar fcbg-${lastColor.span}`;
+  $('#hl-sample').className = `hl-sample hl-${lastColor.mark}`;
 }
 
 function runFormat(cmd) {
@@ -838,8 +975,14 @@ function runFormat(cmd) {
       exec('formatBlock', `<${cmd}>`);
       break;
     case 'highlight':
-      toggleHighlight();
+      if (!toggleHighlight()) return;
       break;
+    case 'font-color':
+      openColorPop('span', $('#btn-font-color'));
+      return;
+    case 'hl-color':
+      openColorPop('mark', $('#btn-hl-color'));
+      return;
     case 'checklist':
       toggleList('todo');
       break;
@@ -874,7 +1017,8 @@ function refreshFormatState() {
     bold: q('bold'),
     italic: q('italic'),
     strikeThrough: q('strikeThrough'),
-    highlight: !!closestInDoc('mark'),
+    'hl-color': !!closestInDoc('mark'),
+    'font-color': !!closestInDoc('span[data-color]'),
     checklist: !!(li && li.classList.contains('todo')),
     ul: !!(li && !li.classList.contains('todo') && li.parentElement.tagName === 'UL'),
     ol: !!(li && li.parentElement.tagName === 'OL'),
@@ -1054,12 +1198,17 @@ el.noteList.addEventListener('keydown', (e) => {
   });
 });
 
+$('#color-pop').addEventListener('mousedown', (e) => e.preventDefault()); // 保住正文里的选区
+$('#color-pop-clear').addEventListener('click', () => pickColor(colorPopTag, null));
+paintColorButtons();
+
 document.addEventListener('mousedown', (e) => {
+  if (!$('#color-pop').classList.contains('hidden') && !$('#color-pop').contains(e.target) && !e.target.closest('.color-btn')) closeColorPop();
   if (!el.picker.classList.contains('hidden') && !el.picker.contains(e.target) && e.target.id !== 'btn-add-chip') closePicker();
   if (!el.menu.classList.contains('hidden') && !el.menu.contains(e.target)) closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closePicker(); closeMenu(); }
+  if (e.key === 'Escape') { closePicker(); closeMenu(); closeColorPop(); }
 });
 
 function toggleSidebar() {

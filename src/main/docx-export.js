@@ -442,8 +442,14 @@ function tableBlock(tok, opts) {
 
 // ---------- 行内元素 ----------
 
-function inlineRuns(tokens, style) {
+// 笔记里的文字颜色 <span data-color> 和高亮 <mark data-color> 在 Word 里对应的颜色
+const FONT_HEX = { red: 'D93025', orange: 'E8710A', green: '188038', blue: '1A73E8', purple: '8430CE', gray: '80868B' };
+const HL_HEX = { yellow: 'FDE68A', green: 'BBF7D0', blue: 'BFDBFE', pink: 'FBCFE8', purple: 'DDD6FE' };
+
+function inlineRuns(tokens, baseStyle) {
   const runs = [];
+  let style = baseStyle;
+  const stack = []; // 行内 HTML 标签一开一合，中间的文字沿用开标签带来的样式
   for (const tok of tokens) {
     switch (tok.type) {
       case 'text':
@@ -494,6 +500,19 @@ function inlineRuns(tokens, style) {
         break;
       case 'html':
         {
+          const open = /^<(span|mark)\b[^>]*>$/i.exec(tok.text.trim());
+          const close = /^<\/(span|mark)>$/i.exec(tok.text.trim());
+          if (open) {
+            stack.push(style);
+            const color = (/data-color="([a-z]+)"/.exec(tok.text) || [])[1] || '';
+            if (open[1].toLowerCase() === 'span') style = FONT_HEX[color] ? { ...style, color: FONT_HEX[color] } : style;
+            else style = { ...style, highlight: undefined, shading: { type: ShadingType.CLEAR, fill: HL_HEX[color] || HL_HEX.yellow, color: 'auto' } };
+            break;
+          }
+          if (close) {
+            style = stack.length ? stack.pop() : baseStyle;
+            break;
+          }
           const text = stripHtml(tok.text);
           if (text) runs.push(new TextRun({ text, ...style }));
         }
