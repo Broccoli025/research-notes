@@ -1,0 +1,144 @@
+// 预加载脚本：向页面暴露有限的接口，并负责 Markdown 和可编辑文档之间的来回转换。
+const { contextBridge, ipcRenderer } = require('electron');
+const { marked } = require('marked');
+const hljs = require('highlight.js');
+const createDOMPurify = require('dompurify');
+const TurndownService = require('turndown');
+
+const DOMPurify = createDOMPurify(window);
+
+// ---------- Markdown → HTML ----------
+const renderer = new marked.Renderer();
+renderer.code = ({ text, lang }) => {
+  const language = lang && hljs.getLanguage(lang) ? lang : null;
+  const html = language ? hljs.highlight(text, { language }).value : escapeHtml(text);
+  return `<pre><code class="hljs${language ? ' language-' + language : ''}">${html}</code></pre>`;
+};
+// 清单：不用原生复选框，交给界面画成可点的圆圈（和备忘录一样）
+renderer.checkbox = () => '';
+renderer.listitem = function (item) {
+  const body = this.parser.parse(item.tokens, !!item.loose);
+  if (item.task) return `<li class="todo" data-done="${item.checked ? 'true' : 'false'}">${body}</li>\n`;
+  return `<li>${body}</li>\n`;
+};
+
+// ==文字== 高亮（Obsidian 等工具通用的写法）
+marked.use({
+  extensions: [
+    {
+      name: 'highlight',
+      level: 'inline',
+      start: (src) => src.indexOf('=='),
+      tokenizer(src) {
+        const m = /^==(?!=)([\s\S]+?)==/.exec(src);
+        if (m) return { type: 'highlight', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) };
+        return undefined;
+      },
+      renderer(token) {
+        return `<mark>${this.parser.parseInline(token.tokens)}</mark>`;
+      },
+    },
+  ],
+});
+marked.setOptions({ renderer, gfm: true, breaks: true });
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+}
+
+function renderMarkdown(text) {
+  const html = marked.parse(String(text || ''));
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src'] });
+}
+
+// ---------- HTML → Markdown ----------
+const turndown = new TurndownService({
+  headingStyle: 'atx',
+  codeBlockStyle: 'fenced',
+  bulletListMarker: '-',
+  strongDelimiter: '**',
+  emDelimiter: '*',
+  hr: '---',
+});
+// 后加的规则优先级更高：通用规则先加，特例后加
+turndown.addRule('bareSpan', { filter: ['span', 'font'], replacement: (content) => content });
+turndown.addRule('strike', { filter: ['del', 's', 'strike'], replacement: (c) => (c.trim() ? '~~' + c + '~~' : c) });
+turndown.addRule('highlight', { filter: 'mark', replacement: (c) => (c.trim() ? '==' + c + '==' : c) });
+// 图片：界面里用的是绝对路径，存盘时换回 attachments/ 相对路径
+turndown.addRule('image', {
+  filter: 'img',
+  replacement: (_c, node) => {
+    const src = node.getAttribute('data-src') || node.getAttribute('src') || '';
+    return src ? `![${node.getAttribute('alt') || ''}](${encodeURI(decodeURI(src))})` : '';
+  },
+});
+// 代码块：统一自己处理。编辑时回车会在 <pre> 里插 <br>，turndown 默认按 textContent 取文字会把多行粘成一行；
+// 工具条「代码块」生成的 <pre> 里也没有 <code>，默认规则不认
+turndown.addRule('codeBlock', {
+  filter: 'pre',
+  replacement: (_c, node) => {
+    const code = node.querySelector('code');
+    const lang = ((code && code.className.match(/language-([\w+-]+)/)) || [])[1] || '';
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
+    const text = copy.textContent.replace(/\n+$/, '');
+    return '\n\n```' + lang + '\n' + text + '\n```\n\n';
+  },
+});
+// 清单项写成 GFM 任务列表：- [ ] / - [x]
+turndown.addRule('todo', {
+  filter: (n) => n.nodeName === 'LI' && n.classList.contains('todo'),
+  replacement: (content, node) => {
+    content = content.replace(/^\n+/, '').replace(/\n+$/, '\n').replace(/\n/gm, '\n    ');
+    const box = node.getAttribute('data-done') === 'true' ? '[x] ' : '[ ] ';
+    return '- ' + box + content + (node.nextSibling && !/\n$/.test(content) ? '\n' : '');
+  },
+});
+
+function htmlToMarkdown(html) {
+  return turndown
+    .turndown(String(html || ''))
+    // turndown 会把列表符号后补成多个空格，统一收回成一个，避免每次保存都改写文件
+    .replace(/^([ \t]*)([-*+]|\d+\.)[ \t]{2,}/gm, '$1$2 ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// ---------- 对页面暴露的接口 ----------
+function on(channel, handler) {
+  ipcRenderer.on(channel, (_event, ...args) => handler(...args));
+}
+
+contextBridge.exposeInMainWorld('api', {
+  loadState: () => ipcRenderer.invoke('state:load'),
+  saveNote: (note) => ipcRenderer.invoke('notes:save', note),
+  deleteNote: (id) => ipcRenderer.invoke('notes:delete', id),
+  discardIfEmpty: (id) => ipcRenderer.invoke('notes:discardIfEmpty', id),
+  revealNote: (id) => ipcRenderer.invoke('notes:reveal', id),
+  openNotesDir: () => ipcRenderer.invoke('notes:openDir'),
+  chooseDir: () => ipcRenderer.invoke('settings:chooseDir'),
+
+  addTopic: (name, color) => ipcRenderer.invoke('topics:add', { name, color }),
+  setTopicColor: (name, color) => ipcRenderer.invoke('topics:color', { name, color }),
+  renameTopic: (from, to) => ipcRenderer.invoke('topics:rename', { from, to }),
+  deleteTopic: (name) => ipcRenderer.invoke('topics:delete', name),
+
+  saveAttachment: (bytes, ext) => ipcRenderer.invoke('attach:save', { bytes, ext }),
+  saveClipboardImage: () => ipcRenderer.invoke('attach:clipboardImage'),
+
+  exportDocx: (ids) => ipcRenderer.invoke('export:docx', ids),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+
+  renderMarkdown,
+  htmlToMarkdown,
+
+  onNotesChanged: (fn) => on('notes-changed', fn),
+  onNewNote: (fn) => on('new-note', fn),
+  onNewTopic: (fn) => on('new-topic', fn),
+  onFocusSearch: (fn) => on('focus-search', fn),
+  onExportCurrent: (fn) => on('export-current', fn),
+  onExportList: (fn) => on('export-list', fn),
+  onChooseDir: (fn) => on('choose-dir', fn),
+  onFormat: (fn) => on('format', fn),
+  onToggleSidebar: (fn) => on('toggle-sidebar', fn),
+});

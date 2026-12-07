@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>科研笔记</title>
+  <link rel="stylesheet" href="../../node_modules/highlight.js/styles/github.css" media="(prefers-color-scheme: light)" />
+  <link rel="stylesheet" href="../../node_modules/highlight.js/styles/github-dark.css" media="(prefers-color-scheme: dark)" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- 左栏：全部笔记 + 主题 -->
+    <aside class="sidebar">
+      <div class="drag sidebar-top"></div>
+      <nav class="nav">
+        <div class="nav-item" id="nav-all">
+          <span class="nav-icon">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 2.5h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM4.5 5.5h7M4.5 8h7M4.5 10.5h4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </span>
+          <span class="nav-label">全部笔记</span>
+          <span class="nav-count" id="count-all">0</span>
+        </div>
+      </nav>
+      <div class="section-head">
+        <span>主题</span>
+        <button class="icon-btn small" id="btn-add-topic" title="新建主题（⌘⇧N）">
+          <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="topic-list" id="topic-list"></div>
+      <div class="sidebar-foot">
+        <button class="link-btn" id="btn-open-dir" title="在 Finder 中打开笔记文件夹">
+          <svg viewBox="0 0 16 16" width="13" height="13"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          <span>笔记文件夹</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 中栏：笔记列表 -->
+    <section class="list-pane">
+      <div class="drag list-top">
+        <div class="search no-drag">
+          <svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <input id="search" type="search" placeholder="搜索" />
+        </div>
+        <button class="icon-btn" id="btn-new" title="新建笔记（⌘N）">
+          <svg viewBox="0 0 18 18" width="17" height="17"><path d="M8 3H4.5A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15h9a1.5 1.5 0 0 0 1.5-1.5V10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13.2 2.6a1.3 1.3 0 0 1 1.9 1.9L9.5 10.1 7 10.8l.7-2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="list-head">
+        <span id="list-title">全部笔记</span>
+        <span class="list-count" id="list-count"></span>
+      </div>
+      <div class="note-list" id="note-list"></div>
+    </section>
+
+    <!-- 右栏：编辑器 -->
+    <main class="editor-pane">
+      <div class="drag toolbar" id="toolbar">
+        <button class="icon-btn" id="btn-toggle-sidebar" title="显示/隐藏主题栏（⌘⌥S）">
+          <svg viewBox="0 0 18 18" width="17" height="17"><rect x="2.5" y="3.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+        <span class="tb-sep"></span>
+        <div class="fmt-group" id="fmt-bar">
+          <select id="fmt-block" class="fmt-select" title="段落样式">
+            <option value="p">正文</option>
+            <option value="h1">标题</option>
+            <option value="h2">小标题</option>
+            <option value="h3">三级标题</option>
+          </select>
+          <button class="fmt-btn" data-cmd="bold" title="粗体（⌘B）"><b>B</b></button>
+          <button class="fmt-btn" data-cmd="italic" title="斜体（⌘I）"><i>I</i></button>
+          <button class="fmt-btn" data-cmd="strikeThrough" title="删除线（⌘⇧X）"><s>S</s></button>
+          <button class="fmt-btn" data-cmd="highlight" title="高亮（⌘⇧M）"><span class="hl-sample">A</span></button>
+          <span class="tb-sep"></span>
+          <button class="fmt-btn" data-cmd="checklist" title="清单（⌘⇧L）">
+            <svg viewBox="0 0 18 18" width="16" height="16"><circle cx="5" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.9 12.4l.9.9 1.6-1.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="12.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9 5.5h6.5M9 12.5h6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </button>
+          <button class="fmt-btn" data-cmd="ul" title="项目符号列表">
+            <svg viewBox="0 0 18 18" width="16" height="16"><circle cx="4" cy="5" r="1.2" fill="currentColor"/><circle cx="4" cy="9" r="1.2" fill="currentColor"/><circle cx="4" cy="13" r="1.2" fill="currentColor"/><path d="M7.5 5h8M7.5 9h8M7.5 13h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </button>
+          <button class="fmt-btn" data-cmd="ol" title="编号列表">
+            <svg viewBox="0 0 18 18" width="16" height="16"><text x="1.5" y="7" font-size="5.5" fill="currentColor" font-family="-apple-system">1.</text><text x="1.5" y="14.5" font-size="5.5" fill="currentColor" font-family="-apple-system">2.</text><path d="M7.5 5h8M7.5 12.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </button>
+          <button class="fmt-btn" data-cmd="quote" title="引用">
+            <svg viewBox="0 0 18 18" width="16" height="16"><path d="M3.5 4v10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 6h8M7 9h8M7 12h5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </button>
+          <button class="fmt-btn" data-cmd="code" title="代码块">
+            <svg viewBox="0 0 18 18" width="16" height="16"><path d="M6.5 5 3 9l3.5 4M11.5 5 15 9l-3.5 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="fmt-btn" data-cmd="image" title="插入图片（也可以直接粘贴或拖进来）">
+            <svg viewBox="0 0 18 18" width="16" height="16"><rect x="2.5" y="3.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6.5" cy="7.2" r="1.3" fill="currentColor"/><path d="m3 13 4-3.5 3 2.5 2-1.6 3.3 2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="tb-spacer"></div>
+        <span class="status" id="status"></span>
+        <button class="icon-btn" id="btn-pin" title="置顶">
+          <svg viewBox="0 0 18 18" width="16" height="16"><path d="M7 2.8h4l-.6 4.4 2.6 2.4v1.1H5v-1.1l2.6-2.4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 10.7V15.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-export" title="导出为 Word（⌘⇧E）">
+          <svg viewBox="0 0 18 18" width="16" height="16"><path d="M9 2.5v9M5.5 8 9 11.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 12.5v1.5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 15 14v-1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-delete" title="删除（进废纸篓）">
+          <svg viewBox="0 0 18 18" width="16" height="16"><path d="M3.5 5h11M7.5 5V3.5h3V5M5 5l.7 9.2a1.3 1.3 0 0 0 1.3 1.3h4a1.3 1.3 0 0 0 1.3-1.3L13 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <div class="editor-scroll" id="editor-scroll">
+        <div class="empty-state hidden" id="empty-state">
+          <p>没有选中的笔记</p>
+          <button class="primary-btn" id="btn-empty-new">新建笔记</button>
+        </div>
+        <article class="sheet" id="sheet">
+          <div class="note-date" id="note-date"></div>
+          <div class="note-topics" id="note-topics"></div>
+          <div class="doc" id="doc" contenteditable="true" spellcheck="false"></div>
+        </article>
+      </div>
+    </main>
+  </div>
+
+  <!-- 给笔记选主题的弹出框 -->
+  <div class="popover hidden" id="topic-picker">
+    <input id="picker-input" placeholder="搜索或新建主题" />
+    <div class="picker-list" id="picker-list"></div>
+  </div>
+
+  <!-- 主题右键菜单 -->
+  <div class="menu hidden" id="topic-menu">
+    <div class="menu-colors" id="menu-colors"></div>
+    <div class="menu-item" id="menu-rename">改名…</div>
+    <div class="menu-item danger" id="menu-delete">删除主题</div>
+  </div>
+
+  <!-- 输入框对话框（新建主题、改名） -->
+  <div class="modal hidden" id="ask-modal">
+    <div class="dialog">
+      <div class="dialog-title" id="ask-title"></div>
+      <input id="ask-input" />
+      <div class="ask-colors hidden" id="ask-colors"></div>
+      <div class="dialog-error" id="ask-error"></div>
+      <div class="dialog-actions">
+        <button class="plain-btn" id="ask-cancel">取消</button>
+        <button class="primary-btn" id="ask-ok">好</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept="image/*" multiple class="hidden" />
+  <script src="app.js"></script>
+</body>
+</html>
