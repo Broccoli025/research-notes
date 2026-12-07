@@ -263,6 +263,7 @@ function renderEditor() {
   [el.btnPin, el.btnExport, el.btnDelete].forEach((b) => (b.disabled = !has));
   el.status.textContent = '';
   if (!has) return;
+  selectImage(null);
   el.doc.innerHTML = '';
   el.doc.appendChild(renderContent(n.content));
   ensureBlock();
@@ -274,6 +275,11 @@ function renderEditor() {
 function renderContent(md) {
   const tpl = document.createElement('template');
   tpl.innerHTML = window.api.renderMarkdown(md);
+  for (const img of [...tpl.content.children].filter((n) => n.tagName === 'IMG')) {
+    const p = document.createElement('p');
+    img.before(p);
+    p.appendChild(img);
+  }
   for (const img of tpl.content.querySelectorAll('img')) {
     const src = img.getAttribute('src') || '';
     if (src && !/^[a-z]+:/i.test(src)) {
@@ -1164,6 +1170,143 @@ $('#file-input').addEventListener('change', async (e) => {
   e.target.value = '';
 });
 
+// ---------- 图片：点选后调大小、对齐、删除 ----------
+let selImg = null;
+const imgBar = $('#img-bar');
+const imgHandle = $('#img-handle');
+
+function selectImage(img) {
+  if (selImg && selImg !== img) selImg.classList.remove('selected');
+  selImg = img;
+  if (img) {
+    img.classList.add('selected');
+    getSelection().removeAllRanges();
+  }
+  placeImageTools();
+}
+
+// 当前宽度：正文宽度的百分之几（没设置时按实际显示宽度算）
+function imageWidthPct(img) {
+  const w = img.getAttribute('width');
+  if (w && /%$/.test(w)) return parseInt(w, 10);
+  const box = img.parentElement.getBoundingClientRect().width || 1;
+  return Math.round((img.getBoundingClientRect().width / box) * 100);
+}
+
+function placeImageTools() {
+  if (!selImg || !selImg.isConnected) {
+    selImg = null;
+    imgBar.classList.add('hidden');
+    imgHandle.classList.add('hidden');
+    return;
+  }
+  const r = selImg.getBoundingClientRect();
+  const pane = $('#editor-scroll').getBoundingClientRect();
+  const visible = r.bottom > pane.top + 10 && r.top < pane.bottom - 10;
+  imgBar.classList.toggle('hidden', !visible);
+  imgHandle.classList.toggle('hidden', !visible || r.bottom > pane.bottom);
+  if (!visible) return;
+  const bw = imgBar.offsetWidth;
+  const left = Math.max(pane.left + 8, Math.min(r.left + r.width / 2 - bw / 2, pane.right - bw - 8));
+  const top = Math.max(pane.top + 8, r.top - imgBar.offsetHeight - 10);
+  imgBar.style.left = `${left}px`;
+  imgBar.style.top = `${top}px`;
+  imgHandle.style.left = `${r.right - 9}px`;
+  imgHandle.style.top = `${r.bottom - 9}px`;
+  // 按钮状态
+  const w = selImg.getAttribute('width');
+  for (const b of imgBar.querySelectorAll('[data-w]')) {
+    b.classList.toggle('on', b.dataset.w === '0' ? !w : w === `${b.dataset.w}%`);
+  }
+  const align = selImg.getAttribute('data-align') || 'left';
+  for (const b of imgBar.querySelectorAll('[data-align]')) b.classList.toggle('on', b.dataset.align === align);
+  $('#img-size').textContent = `${imageWidthPct(selImg)}%`;
+}
+
+function setImageWidth(pct) {
+  if (!selImg) return;
+  if (pct > 0) selImg.setAttribute('width', `${Math.max(5, Math.min(100, pct))}%`);
+  else selImg.removeAttribute('width');
+  markDirty();
+  requestAnimationFrame(placeImageTools);
+}
+
+function setImageAlign(align) {
+  if (!selImg) return;
+  if (align === 'left') selImg.removeAttribute('data-align');
+  else selImg.setAttribute('data-align', align);
+  markDirty();
+  requestAnimationFrame(placeImageTools);
+}
+
+function deleteSelectedImage() {
+  if (!selImg) return;
+  const p = selImg.parentElement;
+  selImg.remove();
+  if (p && p !== el.doc && !p.textContent.trim() && !p.querySelector('img')) p.remove();
+  selectImage(null);
+  ensureBlock();
+  markDirty();
+}
+
+imgBar.addEventListener('mousedown', (e) => e.preventDefault());
+for (const b of imgBar.querySelectorAll('[data-w]')) b.addEventListener('click', () => setImageWidth(Number(b.dataset.w)));
+for (const b of imgBar.querySelectorAll('[data-align]')) b.addEventListener('click', () => setImageAlign(b.dataset.align));
+$('#img-del').addEventListener('click', deleteSelectedImage);
+
+// 拖右下角的把手自由缩放（居中的图片两边一起变，所以拖动距离按两倍算）
+imgHandle.addEventListener('mousedown', (e) => {
+  if (!selImg) return;
+  e.preventDefault();
+  const img = selImg;
+  const startX = e.clientX;
+  const startW = img.getBoundingClientRect().width;
+  const box = img.parentElement.getBoundingClientRect().width || 1;
+  const factor = img.getAttribute('data-align') === 'center' ? 2 : img.getAttribute('data-align') === 'right' ? -1 : 1;
+  const move = (ev) => {
+    const w = Math.max(40, Math.min(box, startW + (ev.clientX - startX) * factor));
+    img.setAttribute('width', `${Math.round((w / box) * 100)}%`);
+    placeImageTools();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    markDirty();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+});
+
+el.doc.addEventListener('mousedown', (e) => {
+  if (e.target.tagName === 'IMG') {
+    e.preventDefault();
+    selectImage(e.target);
+  } else if (selImg) selectImage(null);
+}, true);
+
+// 选中图片时：删除键删图，方向键或打字就取消选中
+document.addEventListener('keydown', (e) => {
+  if (!selImg) return;
+  if (e.target.closest && e.target.closest('input, textarea, select')) return; // 在搜索框等地方打字不影响图片
+  if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); deleteSelectedImage(); return; }
+  if (e.key === 'Escape') { selectImage(null); return; }
+  if (!e.metaKey && !e.ctrlKey) {
+    // 把光标放到图片后面再继续输入
+    const img = selImg;
+    selectImage(null);
+    const r = document.createRange();
+    r.setStartAfter(img);
+    r.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  }
+}, true);
+
+$('#editor-scroll').addEventListener('scroll', placeImageTools);
+window.addEventListener('resize', placeImageTools);
+el.doc.addEventListener('input', () => selImg && requestAnimationFrame(placeImageTools));
+el.doc.addEventListener('load', (e) => { if (e.target === selImg) placeImageTools(); }, true);
+
 // ---------- 其他事件 ----------
 el.navAll.addEventListener('click', () => setFilter('all'));
 $('#btn-add-topic').addEventListener('click', newTopic);
@@ -1203,6 +1346,7 @@ $('#color-pop-clear').addEventListener('click', () => pickColor(colorPopTag, nul
 paintColorButtons();
 
 document.addEventListener('mousedown', (e) => {
+  if (selImg && !el.doc.contains(e.target) && !imgBar.contains(e.target) && e.target !== imgHandle) selectImage(null);
   if (!$('#color-pop').classList.contains('hidden') && !$('#color-pop').contains(e.target) && !e.target.closest('.color-btn')) closeColorPop();
   if (!el.picker.classList.contains('hidden') && !el.picker.contains(e.target) && e.target.id !== 'btn-add-chip') closePicker();
   if (!el.menu.classList.contains('hidden') && !el.menu.contains(e.target)) closeMenu();

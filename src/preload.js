@@ -48,7 +48,7 @@ function escapeHtml(s) {
 
 function renderMarkdown(text) {
   const html = marked.parse(String(text || ''));
-  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src', 'data-color'] });
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['mark'], ADD_ATTR: ['data-done', 'data-src', 'data-color', 'data-align'] });
 }
 
 // ---------- HTML → Markdown ----------
@@ -80,12 +80,20 @@ turndown.addRule('fontColor', {
 function safeColor(v) {
   return /^[a-z]+$/.test(v || '') ? v : '';
 }
-// 图片：界面里用的是绝对路径，存盘时换回 attachments/ 相对路径
+// 图片：界面里用的是绝对路径，存盘时换回 attachments/ 相对路径。
+// 调过大小或对齐的写成 <img … width="50%" data-align="center">（Markdown 允许 HTML），没调过的保持 ![](…)
 turndown.addRule('image', {
   filter: 'img',
   replacement: (_c, node) => {
     const src = node.getAttribute('data-src') || node.getAttribute('src') || '';
-    return src ? `![${node.getAttribute('alt') || ''}](${encodeURI(decodeURI(src))})` : '';
+    if (!src) return '';
+    const url = encodeURI(decodeURI(src));
+    const alt = node.getAttribute('alt') || '';
+    const w = (node.getAttribute('width') || '').trim();
+    const width = /^\d{1,3}%$/.test(w) ? w : '';
+    const align = ['center', 'right'].includes(node.getAttribute('data-align')) ? node.getAttribute('data-align') : '';
+    if (!width && !align) return `![${alt}](${url})`;
+    return `<img src="${url}" alt="${alt.replace(/"/g, '&quot;')}"${width ? ` width="${width}"` : ''}${align ? ` data-align="${align}"` : ''}>`;
   },
 });
 // 代码块：统一自己处理。编辑时回车会在 <pre> 里插 <br>，turndown 默认按 textContent 取文字会把多行粘成一行；

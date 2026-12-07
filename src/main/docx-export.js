@@ -211,6 +211,13 @@ function stripFirstLine(content) {
 }
 
 // 笔记里的图片写成 attachments/xxx.png 这样的相对路径，导出时嵌进 Word
+// <img src="…" width="50%" data-align="center"> 里的属性
+function imgAttrs(html) {
+  const get = (name) => (new RegExp(`${name}="([^"]*)"`, 'i').exec(html) || [])[1] || '';
+  return { href: get('src'), width: get('width'), align: get('data-align') };
+}
+
+/** tok：{ href, width }，width 是正文宽度的百分比（如 "50%"），没有时按原图大小、最宽到正文宽 */
 function imageRun(tok) {
   try {
     const href = decodeURI(String(tok.href || ''));
@@ -221,7 +228,8 @@ function imageRun(tok) {
     if (!type || !fs.existsSync(file)) return null;
     const { width, height } = nativeImage.createFromPath(file).getSize();
     if (!width || !height) return null;
-    const scale = Math.min(1, MAX_IMAGE_PX / width);
+    const pct = parseInt(tok.width, 10);
+    const scale = pct > 0 && pct <= 100 ? (MAX_IMAGE_PX * pct) / 100 / width : Math.min(1, MAX_IMAGE_PX / width);
     return new ImageRun({
       type,
       data: fs.readFileSync(file),
@@ -318,6 +326,18 @@ function tokensToBlocks(tokens, ctx, opts) {
         break;
       case 'html':
         {
+          // 调过大小或对齐的图片单独成段，写成 <img …>
+          const imgs = tok.text.match(/<img\b[^>]*>/gi);
+          if (imgs) {
+            for (const tag of imgs) {
+              const a = imgAttrs(tag);
+              const run = imageRun(a);
+              if (!run) continue;
+              const alignment = a.align === 'center' ? AlignmentType.CENTER : a.align === 'right' ? AlignmentType.RIGHT : undefined;
+              out.push(new Paragraph({ children: [run], alignment }));
+            }
+            break;
+          }
           const text = stripHtml(tok.text);
           if (text.trim()) out.push(paragraph([new TextRun({ text })], opts));
         }
@@ -511,6 +531,11 @@ function inlineRuns(tokens, baseStyle) {
           }
           if (close) {
             style = stack.length ? stack.pop() : baseStyle;
+            break;
+          }
+          if (/^<img\b/i.test(tok.text.trim())) {
+            const img = imageRun(imgAttrs(tok.text));
+            if (img) runs.push(img);
             break;
           }
           const text = stripHtml(tok.text);

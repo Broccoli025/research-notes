@@ -488,7 +488,52 @@ button { cursor: default; }
   display: block;
   margin: 6px 0;
 }
-.doc img.selected { outline: 3px solid var(--accent); }
+.doc img.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+.doc img[width] { max-height: none; }
+.doc img[data-align="center"] { margin-left: auto; margin-right: auto; }
+.doc img[data-align="right"] { margin-left: auto; margin-right: 0; }
+
+/* 图片工具条 */
+.img-bar {
+  position: fixed;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-sheet);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+}
+.img-bar button {
+  height: 26px;
+  min-width: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.img-bar button:hover { background: var(--bg-hover); color: var(--text); }
+.img-bar button.on { background: var(--bg-active-soft); color: var(--text); font-weight: 600; }
+.img-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
+.img-size { font-size: 11px; color: var(--text-3); padding: 0 6px 0 4px; font-variant-numeric: tabular-nums; min-width: 38px; }
+.img-handle {
+  position: fixed;
+  z-index: 15;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2.5px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  cursor: nwse-resize;
+}
 .doc hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
 .doc table { border-collapse: collapse; margin: 0.6em 0; }
 .doc th, .doc td { border: 1px solid var(--border); padding: 4px 10px; }
