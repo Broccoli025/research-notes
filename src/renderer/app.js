@@ -1128,7 +1128,130 @@ async function insertImages(files) {
   return true;
 }
 
-// 粘贴：图片存进 attachments/；文字只取纯文本，不带网页样式
+// ---------- 粘贴：Markdown（比如 AI 的回复）自动排好版 ----------
+
+// 粘贴的纯文本像不像 Markdown：有标题、列表、加粗、代码、表格、引用、链接之一就算
+function looksLikeMarkdown(text) {
+  const t = String(text || '');
+  return [
+    /^#{1,6}\s+\S/m, // # 标题
+    /^\s*[-*+]\s+\S/m, // - 列表
+    /^\s*\d+[.)]\s+\S/m, // 1. 编号
+    /^\s*```/m, // 代码块
+    /\*\*[^*\n]+\*\*/, // **加粗**
+    /^\s*>\s?\S/m, // > 引用
+    /^\s*\|.*\|\s*$/m, // | 表格 |
+    /\[[^\]\n]+\]\([^)\s]+\)/, // [链接](地址)
+    /(^|[^`])`[^`\n]+`/, // `行内代码`
+  ].some((re) => re.test(t));
+}
+
+// 渲染结果里块与块之间的换行空白去掉，否则粘进去会多出空段落
+function stripBlockWhitespace(node) {
+  for (const c of [...node.childNodes]) {
+    if (c.nodeType === 3) {
+      if (!c.nodeValue.trim() && /^(DIV|UL|OL|TABLE|THEAD|TBODY|TR|BLOCKQUOTE)$/.test(node.nodeName) && !(c.previousSibling && c.previousSibling.nodeType === 3)) {
+        // 只去掉块元素之间的换行空白
+        const prev = c.previousSibling;
+        const next = c.nextSibling;
+        if ((!prev || prev.nodeType === 1) && (!next || next.nodeType === 1)) c.remove();
+      }
+    } else if (c.nodeType === 1 && c.nodeName !== 'PRE') stripBlockWhitespace(c);
+  }
+}
+
+// 光标所在的顶层段落（编辑区的直接子元素）
+function topBlockAtCaret() {
+  const r = docRange();
+  if (!r) return null;
+  let n = r.startContainer;
+  while (n && n.parentNode !== el.doc) n = n.parentNode;
+  return n && n.nodeType === 1 ? n : null;
+}
+
+function placeCaret(node, atEnd) {
+  const r = document.createRange();
+  r.selectNodeContents(node);
+  r.collapse(!atEnd);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+}
+
+/**
+ * 把 Markdown 排好版插到光标处。
+ * 多段内容要先给它腾出一个空段落再插：直接插在一段文字中间时，Chromium 会把最后一块
+ * （比如引用）和后半句粘成一段，还带上一堆内联样式。只有一段文字时就当行内内容插进去。
+ */
+function insertMarkdown(md) {
+  const holder = document.createElement('div');
+  holder.appendChild(renderContent(md));
+  stripBlockWhitespace(holder);
+  const blocks = [...holder.children];
+  if (!blocks.length) return false;
+  if (blocks.length === 1 && blocks[0].tagName === 'P') {
+    exec('insertHTML', blocks[0].innerHTML);
+    // 粘贴内容以代码、粗体等结尾时，把光标挪到它后面，免得接着打的字也变成代码或粗体
+    const r = docRange();
+    const inline = closestInDoc('code, strong, em, b, i, s, del, a, mark');
+    if (r && inline) {
+      const rest = document.createRange();
+      rest.setStart(r.endContainer, r.endOffset);
+      rest.setEnd(inline, inline.childNodes.length);
+      if (!rest.toString()) {
+        const nr = document.createRange();
+        // Chromium 会把紧挨在代码、粗体后面的光标"吸"回元素里面，
+        // 所以在后面垫一个看不见的零宽字符，光标放在它后面（存盘时会去掉）
+        const zw = document.createTextNode('\u200b');
+        inline.after(zw);
+        nr.setStart(zw, 1);
+        nr.collapse(true);
+        getSelection().removeAllRanges();
+        getSelection().addRange(nr);
+      }
+    }
+    return true;
+  }
+  const block = topBlockAtCaret();
+  if (block && /^(P|H[1-6]|DIV)$/.test(block.tagName) && block.textContent.trim()) {
+    const r = docRange();
+    const before = document.createRange();
+    before.setStart(block, 0);
+    before.setEnd(r.startContainer, r.startOffset);
+    const after = document.createRange();
+    after.setStart(r.endContainer, r.endOffset);
+    after.setEnd(block, block.childNodes.length);
+    const atStart = !before.toString().trim();
+    const atEnd = !after.toString().trim();
+    exec('insertParagraph');
+    if (atStart) {
+      // 在段首回车，上面多出一个空段，光标挪进去
+      if (block.previousElementSibling) placeCaret(block.previousElementSibling, false);
+    } else if (!atEnd) {
+      // 在段中：先拆成两段，再在前半段后面回车，得到夹在中间的空段
+      const first = topBlockAtCaret().previousElementSibling;
+      if (first) {
+        placeCaret(first, true);
+        exec('insertParagraph');
+      }
+    }
+  }
+  exec('insertHTML', holder.innerHTML);
+  // Chromium 有时会给粘进来的文字套上带内联样式的 <span>，去掉
+  for (const sp of [...el.doc.querySelectorAll('span[style]')]) {
+    if (!sp.hasAttribute('data-color')) sp.replaceWith(...sp.childNodes);
+  }
+  ensureBlock();
+  return true;
+}
+
+function cleanClipboardHtml(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  tpl.content.querySelectorAll('style, script, meta, link, title, button, svg').forEach((n) => n.remove());
+  return tpl.innerHTML;
+}
+
+// 粘贴：图片存进 attachments/；Markdown 文字和网页上复制的格式化内容排好版后插入；其他按纯文本
 el.doc.addEventListener('paste', async (e) => {
   const files = e.clipboardData.files;
   if (files && [...files].some((f) => IMAGE_EXT[f.type])) {
@@ -1137,7 +1260,29 @@ el.doc.addEventListener('paste', async (e) => {
     return;
   }
   const text = e.clipboardData.getData('text/plain');
+  const html = e.clipboardData.getData('text/html');
   e.preventDefault();
+  if (selImg) selectImage(null);
+  // 代码块里只贴纯文本
+  if (closestInDoc('pre')) {
+    if (text) document.execCommand('insertText', false, text);
+    return;
+  }
+  // AI 应用的「复制」按钮给的是 Markdown 原文：直接排版
+  if (text && looksLikeMarkdown(text) && insertMarkdown(text)) {
+    markDirty();
+    el.status.textContent = '已按 Markdown 排版粘贴（⌥⇧⌘V 粘贴为纯文本）';
+    return;
+  }
+  // 从网页上选中复制的格式化内容：先转成 Markdown，去掉网页自带的字体、颜色等样式，再排版
+  if (html && /<(h[1-6]|ul|ol|table|pre|blockquote|strong|b|em|code)\b/i.test(html)) {
+    const md = window.api.htmlToMarkdown(cleanClipboardHtml(html));
+    if (md.trim() && insertMarkdown(md)) {
+      markDirty();
+      el.status.textContent = '已保留格式粘贴（⌥⇧⌘V 粘贴为纯文本）';
+      return;
+    }
+  }
   if (text) {
     document.execCommand('insertText', false, text);
     return;
@@ -1369,6 +1514,13 @@ window.api.onFocusSearch(() => { el.search.focus(); el.search.select(); });
 window.api.onExportCurrent(() => state.selectedId && exportNotes([state.selectedId]));
 window.api.onExportList(() => exportNotes(visibleNotes().map((n) => n.id)));
 window.api.onFormat(runFormat);
+// ⌥⇧⌘V：不排版，原样贴纯文本
+window.api.onPastePlain(async () => {
+  if (!selected()) return;
+  if (!editorFocused()) el.doc.focus();
+  const text = await window.api.readClipboardText();
+  if (text) document.execCommand('insertText', false, text);
+});
 window.api.onToggleSidebar(toggleSidebar);
 window.api.onChooseDir(async () => {
   await leaveCurrent();

@@ -109,6 +109,27 @@ turndown.addRule('codeBlock', {
     return '\n\n```' + lang + '\n' + text + '\n```\n\n';
   },
 });
+// 表格写成 GFM 表格（turndown 默认不认表格，会把格子里的字挤成一行）
+turndown.addRule('table', {
+  filter: 'table',
+  replacement: (_c, node) => {
+    const rows = [...node.querySelectorAll('tr')];
+    if (!rows.length) return '';
+    const cell = (td) => turndown.turndown(td.innerHTML).replace(/\n+/g, ' ').replace(/\|/g, '\\|').trim();
+    const matrix = rows.map((tr) => [...tr.children].filter((c) => /^(TD|TH)$/.test(c.nodeName)).map(cell));
+    const n = Math.max(1, ...matrix.map((r) => r.length));
+    const pad = (r) => { const x = r.slice(); while (x.length < n) x.push(''); return x; };
+    const heads = [...rows[0].children].filter((c) => /^(TD|TH)$/.test(c.nodeName));
+    const align = pad(heads.map((c) => {
+      const a = (c.getAttribute('align') || c.style.textAlign || '').toLowerCase();
+      return a === 'center' ? ':---:' : a === 'right' ? '---:' : '---';
+    })).map((a) => a || '---');
+    const line = (r) => '| ' + pad(r).join(' | ') + ' |';
+    return '\n\n' + [line(matrix[0]), '| ' + align.join(' | ') + ' |', ...matrix.slice(1).map(line)].join('\n') + '\n\n';
+  },
+});
+turndown.remove(['style', 'script', 'meta', 'title', 'button']);
+
 // 清单项写成 GFM 任务列表：- [ ] / - [x]
 turndown.addRule('todo', {
   filter: (n) => n.nodeName === 'LI' && n.classList.contains('todo'),
@@ -121,7 +142,7 @@ turndown.addRule('todo', {
 
 function htmlToMarkdown(html) {
   return turndown
-    .turndown(String(html || ''))
+    .turndown(String(html || '').replace(/\u200b/g, '')) // 粘贴时垫的零宽字符不存盘
     // turndown 会把列表符号后补成多个空格，统一收回成一个，避免每次保存都改写文件
     .replace(/^([ \t]*)([-*+]|\d+\.)[ \t]{2,}/gm, '$1$2 ')
     .replace(/\n{3,}/g, '\n\n')
@@ -164,5 +185,7 @@ contextBridge.exposeInMainWorld('api', {
   onExportList: (fn) => on('export-list', fn),
   onChooseDir: (fn) => on('choose-dir', fn),
   onFormat: (fn) => on('format', fn),
+  onPastePlain: (fn) => on('paste-plain', fn),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   onToggleSidebar: (fn) => on('toggle-sidebar', fn),
 });

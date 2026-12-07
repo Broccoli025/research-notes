@@ -162,6 +162,7 @@ function registerIpc() {
     return store.dir;
   });
   ipcMain.handle('notes:openDir', () => shell.openPath(store.dir));
+  ipcMain.handle('clipboard:readText', () => clipboard.readText());
   ipcMain.handle('shell:openExternal', (_e, url) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });
@@ -211,6 +212,7 @@ function buildMenu() {
         { role: 'cut', label: '剪切' },
         { role: 'copy', label: '拷贝' },
         { role: 'paste', label: '粘贴' },
+        { label: '粘贴为纯文本', accelerator: 'Cmd+Alt+Shift+V', click: go('paste-plain') },
         { role: 'selectAll', label: '全选' },
         { type: 'separator' },
         { label: '搜索', accelerator: 'Cmd+F', click: go('focus-search') },
