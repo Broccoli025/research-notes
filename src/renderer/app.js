@@ -1657,42 +1657,48 @@ function toggleSidebar() {
 }
 if (localStorage.getItem('sidebarHidden')) el.app.classList.add('no-sidebar');
 
-// 拖左栏右边缘调宽度；拖到很窄就收起；双击恢复默认宽度（宽度记在本机）
-const SIDE_MIN = 160, SIDE_MAX = 420, SIDE_COLLAPSE = 110;
-function setSidebarWidth(px) {
-  if (px) el.app.style.setProperty('--col-side', px + 'px');
-  else el.app.style.removeProperty('--col-side');
-  localStorage.setItem('sidebarWidth', px ? String(px) : '');
+// 拖栏的右边缘调宽度；双击恢复默认宽度（宽度记在本机）。
+// 左栏拖到很窄会自动收起；中间的笔记列表不收起，免得找不到笔记。
+const EDITOR_MIN = 560;
+function makeResizable({ handle, pane, cssVar, storeKey, min, max, collapseBelow }) {
+  const saved = Number(localStorage.getItem(storeKey));
+  if (saved >= min && saved <= max) el.app.style.setProperty(cssVar, saved + 'px');
+  handle.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const left = pane.getBoundingClientRect().left;
+    el.app.classList.add('resizing');
+    handle.classList.add('active');
+    const onMove = (ev) => {
+      const w = ev.clientX - left;
+      if (collapseBelow) {
+        const hidden = el.app.classList.contains('no-sidebar');
+        if (w < collapseBelow) { if (!hidden) toggleSidebar(); return; }
+        if (hidden) toggleSidebar();
+      }
+      // 给编辑区留够放工具条的宽度
+      const others = [...el.app.children].reduce((sum, c) => sum + (c === pane || c.classList.contains('editor-pane') ? 0 : c.offsetWidth), 0);
+      const room = window.innerWidth - others - EDITOR_MIN;
+      el.app.style.setProperty(cssVar, Math.round(Math.max(min, Math.min(max, room, w))) + 'px');
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      el.app.classList.remove('resizing');
+      handle.classList.remove('active');
+      const cur = parseInt(el.app.style.getPropertyValue(cssVar), 10);
+      if (cur) localStorage.setItem(storeKey, String(cur));
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+  handle.addEventListener('dblclick', () => {
+    el.app.style.removeProperty(cssVar);
+    localStorage.removeItem(storeKey);
+  });
 }
-{
-  const saved = Number(localStorage.getItem('sidebarWidth'));
-  if (saved >= SIDE_MIN && saved <= SIDE_MAX) el.app.style.setProperty('--col-side', saved + 'px');
-}
-$('#side-resizer').addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  e.preventDefault();
-  const left = $('.sidebar').getBoundingClientRect().left;
-  el.app.classList.add('resizing');
-  const onMove = (ev) => {
-    const w = ev.clientX - left;
-    if (w < SIDE_COLLAPSE) {
-      if (!el.app.classList.contains('no-sidebar')) toggleSidebar();
-      return;
-    }
-    if (el.app.classList.contains('no-sidebar')) toggleSidebar();
-    el.app.style.setProperty('--col-side', Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, w))) + 'px');
-  };
-  const onUp = () => {
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
-    el.app.classList.remove('resizing');
-    const cur = parseInt(el.app.style.getPropertyValue('--col-side'), 10);
-    if (cur) localStorage.setItem('sidebarWidth', String(cur));
-  };
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
-});
-$('#side-resizer').addEventListener('dblclick', () => setSidebarWidth(0));
+makeResizable({ handle: $('#side-resizer'), pane: $('.sidebar'), cssVar: '--col-side', storeKey: 'sidebarWidth', min: 160, max: 420, collapseBelow: 110 });
+makeResizable({ handle: $('#list-resizer'), pane: $('.list-pane'), cssVar: '--col-list', storeKey: 'listWidth', min: 220, max: 560 });
 
 window.api.onNotesChanged(() => reload());
 window.api.onNewNote(newNote);

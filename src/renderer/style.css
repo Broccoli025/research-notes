@@ -106,12 +106,20 @@ button { cursor: default; }
   /* 窗口越宽，左栏和笔记列表略宽一些，但有上限 */
   --col-side: clamp(210px, 12vw, 270px);
   --col-list: clamp(290px, 18vw, 390px);
-  grid-template-columns: var(--col-side) var(--col-list) 1fr;
+  /* 编辑区至少留 560 像素放下整条工具条；窗口变小时先让笔记列表变窄（最窄 220），再让左栏变窄（最窄 160） */
+  --editor-min: 560px;
+  --side-w: min(var(--col-side), max(160px, calc(100vw - 220px - var(--editor-min))));
+  grid-template-columns:
+    var(--side-w)
+    min(var(--col-list), max(220px, calc(100vw - var(--side-w) - var(--editor-min))))
+    minmax(0, 1fr);
   height: 100vh;
   transition: grid-template-columns 0.18s ease;
 }
 .app.resizing { transition: none; cursor: col-resize; user-select: none; }
-.app.no-sidebar { grid-template-columns: 0 var(--col-list) 1fr; }
+.app.no-sidebar {
+  grid-template-columns: 0 min(var(--col-list), max(220px, calc(100vw - var(--editor-min)))) minmax(0, 1fr);
+}
 .app.no-sidebar .sidebar { visibility: hidden; }
 .app > * { min-height: 0; overflow: hidden; }
 
@@ -133,8 +141,8 @@ button { cursor: default; }
 }
 /* 全屏时没有红绿灯按钮，左栏顶部不用留那么多空 */
 body.fullscreen .sidebar-top { height: 42px; }
-/* 左栏右边缘：拖动调宽，双击恢复默认 */
-.side-resizer {
+/* 左栏和笔记列表的右边缘：拖动调宽，双击恢复默认 */
+.col-resizer {
   position: absolute;
   top: 0;
   right: 0;
@@ -143,7 +151,9 @@ body.fullscreen .sidebar-top { height: 42px; }
   cursor: col-resize;
   z-index: 5;
 }
-.side-resizer:hover, .app.resizing .side-resizer { background: var(--accent); opacity: 0.35; }
+.col-resizer:hover, .col-resizer.active { background: var(--accent); opacity: 0.35; }
+/* 列表的滚动条让开右边缘的拖动条 */
+.list-pane .note-list { margin-right: 6px; }
 /* 左栏收起后，列表顶部出现展开按钮，并给红绿灯按钮让出位置 */
 #btn-sidebar-show { display: none; flex: none; }
 .app.no-sidebar #btn-sidebar-show { display: inline-flex; }
@@ -234,6 +244,7 @@ body.fullscreen .app.no-sidebar .list-top { padding-left: 12px; }
 
 /* ---------- 中栏 ---------- */
 .list-pane {
+  position: relative;
   background: var(--bg-list);
   border-right: 1px solid var(--border);
   display: flex;
@@ -330,9 +341,11 @@ body.fullscreen .app.no-sidebar .list-top { padding-left: 12px; }
 /* ---------- 右栏 ---------- */
 .editor-pane { background: var(--bg-sheet); display: flex; flex-direction: column; }
 .toolbar {
-  height: 52px;
+  min-height: 52px;
   flex: none;
   display: flex;
+  flex-wrap: wrap; /* 窗口太窄时折成两行，按钮不会被挤出去 */
+  row-gap: 0;
   align-items: center;
   gap: 2px;
   padding: 0 12px;
@@ -340,7 +353,7 @@ body.fullscreen .app.no-sidebar .list-top { padding-left: 12px; }
 }
 .tb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
 .tb-spacer { flex: 1; }
-.fmt-group { display: flex; align-items: center; gap: 1px; }
+.fmt-group { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: 1px; }
 .fmt-group.disabled { opacity: 0.35; pointer-events: none; }
 .fmt-btn {
   min-width: 28px;
