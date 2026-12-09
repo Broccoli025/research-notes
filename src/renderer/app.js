@@ -1665,7 +1665,7 @@ function toggleSidebar() {
 if (localStorage.getItem('sidebarHidden')) el.app.classList.add('no-sidebar');
 
 // 收起 / 展开中间的笔记列表（记在本机）
-function toggleList() {
+function toggleListPane() {
   if (el.app.classList.contains('focus')) { exitFocus(); if (el.app.classList.contains('no-list')) return; }
   const hidden = !el.app.classList.contains('no-list');
   el.app.classList.toggle('no-list', hidden);
@@ -1676,7 +1676,7 @@ if (localStorage.getItem('listHidden')) {
   el.app.classList.add('no-list');
   $('#btn-toggle-list').title = '展开笔记列表（⌘⌥L）';
 }
-$('#btn-toggle-list').addEventListener('click', toggleList);
+$('#btn-toggle-list').addEventListener('click', toggleListPane);
 
 // 专注模式：左栏和列表都收起，窗口进入全屏；退出时恢复原样。
 // 进入前窗口本来就是全屏的，退出时保持全屏。
@@ -1766,7 +1766,7 @@ window.api.onPastePlain(async () => {
   if (text) document.execCommand('insertText', false, text);
 });
 window.api.onToggleSidebar(toggleSidebar);
-window.api.onToggleList(toggleList);
+window.api.onToggleList(toggleListPane);
 window.api.onToggleFocus(toggleFocus);
 window.api.onChooseDir(async () => {
   await leaveCurrent();
