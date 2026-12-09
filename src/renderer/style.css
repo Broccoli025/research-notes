@@ -108,21 +108,47 @@ button { cursor: default; }
   --col-list: clamp(290px, 18vw, 390px);
   grid-template-columns: var(--col-side) var(--col-list) 1fr;
   height: 100vh;
+  transition: grid-template-columns 0.18s ease;
 }
+.app.resizing { transition: none; cursor: col-resize; user-select: none; }
 .app.no-sidebar { grid-template-columns: 0 var(--col-list) 1fr; }
 .app.no-sidebar .sidebar { visibility: hidden; }
 .app > * { min-height: 0; overflow: hidden; }
 
 /* ---------- 左栏 ---------- */
 .sidebar {
+  position: relative;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
 }
-.sidebar-top { height: 52px; flex: none; }
+.sidebar-top {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 10px;
+}
 /* 全屏时没有红绿灯按钮，左栏顶部不用留那么多空 */
-body.fullscreen .sidebar-top { height: 18px; }
+body.fullscreen .sidebar-top { height: 42px; }
+/* 左栏右边缘：拖动调宽，双击恢复默认 */
+.side-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.side-resizer:hover, .app.resizing .side-resizer { background: var(--accent); opacity: 0.35; }
+/* 左栏收起后，列表顶部出现展开按钮，并给红绿灯按钮让出位置 */
+#btn-sidebar-show { display: none; flex: none; }
+.app.no-sidebar #btn-sidebar-show { display: inline-flex; }
+.app.no-sidebar .list-top { padding-left: 78px; }
+body.fullscreen .app.no-sidebar .list-top { padding-left: 12px; }
 .nav { padding: 0 10px; }
 .nav-item, .topic-row {
   display: flex;
@@ -232,7 +258,9 @@ body.fullscreen .sidebar-top { height: 18px; }
   background: var(--bg-active-soft);
   color: var(--text-3);
 }
-.search input { flex: 1; border: 0; background: none; outline: none; color: var(--text); min-width: 0; }
+.search { min-width: 0; }
+.search input { flex: 1; width: 0; border: 0; background: none; outline: none; color: var(--text); min-width: 0; }
+#btn-new { flex: none; }
 .search input::-webkit-search-cancel-button { filter: grayscale(1); }
 .list-head {
   display: flex;

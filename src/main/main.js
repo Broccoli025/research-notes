@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+// 开发用：RN_USER_DATA 指定单独的数据目录，测试时不和正在运行的正式版抢同一份本地设置
+if (process.env.RN_USER_DATA) app.setPath('userData', process.env.RN_USER_DATA);
 const settings = require('./settings');
 const { NoteStore } = require('./store');
 const { notesToDocx } = require('./docx-export');

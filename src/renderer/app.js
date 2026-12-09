@@ -1610,7 +1610,8 @@ el.btnPin.addEventListener('click', togglePin);
 el.btnDelete.addEventListener('click', deleteCurrent);
 el.btnExport.addEventListener('click', () => state.selectedId && exportNotes([state.selectedId]));
 $('#btn-open-dir').addEventListener('click', () => window.api.openNotesDir());
-$('#btn-toggle-sidebar').addEventListener('click', toggleSidebar);
+$('#btn-sidebar-hide').addEventListener('click', toggleSidebar);
+$('#btn-sidebar-show').addEventListener('click', toggleSidebar);
 
 el.search.addEventListener('input', () => {
   state.query = el.search.value;
@@ -1655,6 +1656,43 @@ function toggleSidebar() {
   localStorage.setItem('sidebarHidden', hidden ? '1' : '');
 }
 if (localStorage.getItem('sidebarHidden')) el.app.classList.add('no-sidebar');
+
+// 拖左栏右边缘调宽度；拖到很窄就收起；双击恢复默认宽度（宽度记在本机）
+const SIDE_MIN = 160, SIDE_MAX = 420, SIDE_COLLAPSE = 110;
+function setSidebarWidth(px) {
+  if (px) el.app.style.setProperty('--col-side', px + 'px');
+  else el.app.style.removeProperty('--col-side');
+  localStorage.setItem('sidebarWidth', px ? String(px) : '');
+}
+{
+  const saved = Number(localStorage.getItem('sidebarWidth'));
+  if (saved >= SIDE_MIN && saved <= SIDE_MAX) el.app.style.setProperty('--col-side', saved + 'px');
+}
+$('#side-resizer').addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const left = $('.sidebar').getBoundingClientRect().left;
+  el.app.classList.add('resizing');
+  const onMove = (ev) => {
+    const w = ev.clientX - left;
+    if (w < SIDE_COLLAPSE) {
+      if (!el.app.classList.contains('no-sidebar')) toggleSidebar();
+      return;
+    }
+    if (el.app.classList.contains('no-sidebar')) toggleSidebar();
+    el.app.style.setProperty('--col-side', Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, w))) + 'px');
+  };
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    el.app.classList.remove('resizing');
+    const cur = parseInt(el.app.style.getPropertyValue('--col-side'), 10);
+    if (cur) localStorage.setItem('sidebarWidth', String(cur));
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+});
+$('#side-resizer').addEventListener('dblclick', () => setSidebarWidth(0));
 
 window.api.onNotesChanged(() => reload());
 window.api.onNewNote(newNote);
