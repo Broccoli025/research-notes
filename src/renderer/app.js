@@ -1647,15 +1647,61 @@ document.addEventListener('mousedown', (e) => {
   if (!el.menu.classList.contains('hidden') && !el.menu.contains(e.target)) closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closePicker(); closeMenu(); closeColorPop(); }
+  if (e.key === 'Escape') {
+    // 有弹出框时 Esc 只关弹出框；没有弹出框时退出专注模式
+    const popupOpen = ['#topic-picker', '#topic-menu', '#color-pop', '#ask-modal', '#crop-modal']
+      .some((s) => { const n = $(s); return n && !n.classList.contains('hidden'); });
+    closePicker(); closeMenu(); closeColorPop();
+    if (!popupOpen && el.app.classList.contains('focus')) exitFocus();
+  }
 });
 
 function toggleSidebar() {
+  if (el.app.classList.contains('focus')) { exitFocus(); if (el.app.classList.contains('no-sidebar')) return; }
   const hidden = !el.app.classList.contains('no-sidebar');
   el.app.classList.toggle('no-sidebar', hidden);
   localStorage.setItem('sidebarHidden', hidden ? '1' : '');
 }
 if (localStorage.getItem('sidebarHidden')) el.app.classList.add('no-sidebar');
+
+// 收起 / 展开中间的笔记列表（记在本机）
+function toggleList() {
+  if (el.app.classList.contains('focus')) { exitFocus(); if (el.app.classList.contains('no-list')) return; }
+  const hidden = !el.app.classList.contains('no-list');
+  el.app.classList.toggle('no-list', hidden);
+  localStorage.setItem('listHidden', hidden ? '1' : '');
+  $('#btn-toggle-list').title = hidden ? '展开笔记列表（⌘⌥L）' : '收起笔记列表（⌘⌥L）';
+}
+if (localStorage.getItem('listHidden')) {
+  el.app.classList.add('no-list');
+  $('#btn-toggle-list').title = '展开笔记列表（⌘⌥L）';
+}
+$('#btn-toggle-list').addEventListener('click', toggleList);
+
+// 专注模式：左栏和列表都收起，窗口进入全屏；退出时恢复原样。
+// 进入前窗口本来就是全屏的，退出时保持全屏。
+let focusOwnsFullscreen = false;
+function enterFocus() {
+  if (el.app.classList.contains('focus')) return;
+  el.app.classList.add('focus');
+  $('#btn-focus').title = '退出专注模式（Esc 或 ⌘⌥F）';
+  focusOwnsFullscreen = !document.body.classList.contains('fullscreen');
+  if (focusOwnsFullscreen) window.api.setFullScreen(true);
+  // 光标本来在正文里，就让它留在原处继续写；否则不去动光标（避免跳到笔记开头）
+  const sel = window.getSelection();
+  if (sel.rangeCount && el.doc.contains(sel.anchorNode)) el.doc.focus({ preventScroll: true });
+}
+function exitFocus() {
+  if (!el.app.classList.contains('focus')) return;
+  el.app.classList.remove('focus');
+  $('#btn-focus').title = '专注模式：只留正文并全屏（⌘⌥F）';
+  if (focusOwnsFullscreen) window.api.setFullScreen(false);
+  focusOwnsFullscreen = false;
+}
+function toggleFocus() {
+  if (el.app.classList.contains('focus')) exitFocus(); else enterFocus();
+}
+$('#btn-focus').addEventListener('click', toggleFocus);
 
 // 拖栏的右边缘调宽度；双击恢复默认宽度（宽度记在本机）。
 // 左栏拖到很窄会自动收起；中间的笔记列表不收起，免得找不到笔记。
@@ -1707,7 +1753,11 @@ window.api.onFocusSearch(() => { el.search.focus(); el.search.select(); });
 window.api.onExportCurrent(() => state.selectedId && exportNotes([state.selectedId]));
 window.api.onExportList(() => exportNotes(visibleNotes().map((n) => n.id)));
 window.api.onFormat(runFormat);
-window.api.onFullscreen((on) => document.body.classList.toggle('fullscreen', !!on));
+window.api.onFullscreen((on) => {
+  document.body.classList.toggle('fullscreen', !!on);
+  // 用绿色按钮或菜单退出了全屏，专注模式也一起退出
+  if (!on && focusOwnsFullscreen) { focusOwnsFullscreen = false; exitFocus(); }
+});
 // ⌥⇧⌘V：不排版，原样贴纯文本
 window.api.onPastePlain(async () => {
   if (!selected()) return;
@@ -1716,6 +1766,8 @@ window.api.onPastePlain(async () => {
   if (text) document.execCommand('insertText', false, text);
 });
 window.api.onToggleSidebar(toggleSidebar);
+window.api.onToggleList(toggleList);
+window.api.onToggleFocus(toggleFocus);
 window.api.onChooseDir(async () => {
   await leaveCurrent();
   const dir = await window.api.chooseDir();

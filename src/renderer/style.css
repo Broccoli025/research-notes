@@ -121,6 +121,22 @@ button { cursor: default; }
   grid-template-columns: 0 min(var(--col-list), max(220px, calc(100vw - var(--editor-min)))) minmax(0, 1fr);
 }
 .app.no-sidebar .sidebar { visibility: hidden; }
+/* 收起笔记列表；专注模式下左栏和列表都收起，只留正文 */
+.app.no-list {
+  grid-template-columns: var(--side-w) 0 minmax(0, 1fr);
+}
+.app.no-sidebar.no-list, .app.focus {
+  grid-template-columns: 0 0 minmax(0, 1fr);
+}
+.app.no-list .list-pane, .app.focus .list-pane, .app.focus .sidebar { visibility: hidden; }
+/* 左边两栏都收起、又不是全屏时，工具条给红绿灯按钮让出位置 */
+.app.no-sidebar.no-list .toolbar, .app.focus .toolbar { padding-left: 78px; }
+body.fullscreen .app.no-sidebar.no-list .toolbar, body.fullscreen .app.focus .toolbar { padding-left: 12px; }
+.app.no-list #btn-toggle-list { color: var(--accent-strong); }
+.app.focus #btn-toggle-list, .app.focus #list-sep { display: none; }
+#btn-focus .ic-exit, .app.focus #btn-focus .ic-enter { display: none; }
+.app.focus #btn-focus .ic-exit { display: block; }
+.app.focus #btn-focus { color: var(--accent-strong); }
 .app > * { min-height: 0; overflow: hidden; }
 
 /* ---------- 左栏 ---------- */

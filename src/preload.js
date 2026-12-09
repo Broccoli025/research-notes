@@ -192,4 +192,7 @@ contextBridge.exposeInMainWorld('api', {
   onPastePlain: (fn) => on('paste-plain', fn),
   readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   onToggleSidebar: (fn) => on('toggle-sidebar', fn),
+  onToggleList: (fn) => on('toggle-list', fn),
+  onToggleFocus: (fn) => on('toggle-focus', fn),
+  setFullScreen: (on) => ipcRenderer.invoke('window:setFullScreen', on),
 });

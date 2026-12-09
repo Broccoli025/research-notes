@@ -18,6 +18,8 @@ const RENDERER = path.join(__dirname, '..', 'renderer');
 // ---------- 窗口 ----------
 function createMainWindow() {
   mainWindow = new BrowserWindow({
+    // 自动截图测试时窗口在后台打开，不抢键盘，免得把正在打的字输进测试窗口
+    ...(process.env.RN_SCREENSHOT ? { show: false } : {}),
     width: Number((process.env.RN_WINDOW_SIZE || '').split('x')[0]) || 1120,
     height: Number((process.env.RN_WINDOW_SIZE || '').split('x')[1]) || 740,
     minWidth: 760,
@@ -50,7 +52,8 @@ function createMainWindow() {
 
 function showMainWindow() {
   if (!mainWindow) createMainWindow();
-  else mainWindow.show();
+  if (process.env.RN_SCREENSHOT) { mainWindow.showInactive(); return; }
+  mainWindow.show();
   mainWindow.focus();
 }
 
@@ -175,6 +178,10 @@ function registerIpc() {
     }
   });
 
+  // 专注模式需要让窗口进入 / 退出 Mac 全屏
+  ipcMain.handle('window:setFullScreen', (_e, on) => {
+    if (mainWindow) mainWindow.setFullScreen(!!on);
+  });
   ipcMain.handle('settings:chooseDir', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
       title: '选择笔记保存位置',
@@ -266,6 +273,8 @@ function buildMenu() {
       label: '显示',
       submenu: [
         { label: '显示/隐藏主题栏', accelerator: 'Cmd+Alt+S', click: go('toggle-sidebar') },
+        { label: '显示/隐藏笔记列表', accelerator: 'Cmd+Alt+L', click: go('toggle-list') },
+        { label: '专注模式', accelerator: 'Cmd+Alt+F', click: go('toggle-focus') },
         { type: 'separator' },
         { role: 'resetZoom', label: '实际大小' },
         { role: 'zoomIn', label: '放大' },
